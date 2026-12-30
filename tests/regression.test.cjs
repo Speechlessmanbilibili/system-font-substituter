@@ -297,6 +297,132 @@ test("代码、图标和 SVG 保护不会被已替换祖先的继承样式破坏
   await page.close();
 });
 
+test("数学公式、Emoji、纯符号、乐谱、条形码与音标古文字在强制及普通模式下无条件保护", async () => {
+  const html = `
+    <div id="parent" style="font-family: Arial">
+      正文
+      <math><mrow><mi id="mathml-mi">x</mi><mo>+</mo><mn id="mathml-mn">2</mn></mrow></math>
+      <span class="katex"><span class="katex-html"><span id="katex-x">x</span></span></span>
+      <mjx-container><mjx-math><mjx-mi id="mjx-x">x</mjx-mi></mjx-math></mjx-container>
+      <span class="MathJax"><span id="mjx2">y</span></span>
+      <div class="MathJax_Display"><span id="mjx2-disp">y2</span></div>
+      <div class="MJXc-display"><span id="mjxc-disp">y3</span></div>
+      <span class="mjx-chtml"><span id="mjx-chtml-x">y4</span></span>
+      <span id="cambria-math" style='font-family: "Cambria Math", serif'>a+b</span>
+      <span id="generic-math" style="font-family: math">c+d</span>
+      <span id="stix-math" style="font-family: STIXTwoMath-Regular">e+f</span>
+      <span id="stix-mjx" style="font-family: STIXMathJax_Main">e2</span>
+      <span id="lm-math" style='font-family: "Latin Modern Math"'>g+h</span>
+      <span id="katex-font" style="font-family: KaTeX_Main">k</span>
+      <span id="mjx-font" style="font-family: MJXZERO">m</span>
+      <span id="emoji-generic" style="font-family: emoji">A</span>
+      <span id="emoji-apple" style='font-family: "Apple Color Emoji"'>B</span>
+      <span id="emoji-ps" style="font-family: NotoColorEmoji">B2</span>
+      <span id="wingdings" style="font-family: Wingdings">C</span>
+      <span id="opensymbol" style="font-family: OpenSymbol">C2</span>
+      <span id="music" style="font-family: Bravura">D</span>
+      <span id="barcode" style='font-family: "Libre Barcode 39"'>E</span>
+      <span id="ipa" style='font-family: "Doulos SIL"'>F</span>
+      <span id="ipa-compact" style='font-family: "Charis SIL Compact"'>F2</span>
+      <span id="ancient" style='font-family: "Noto Sans Linear B"'>G</span>
+      <span id="babel-ancient" style='font-family: "BabelStone Phags-pa"'>G2</span>
+      <span id="shared-cm" style='font-family: "Shared Punctuation Font", "Cambria Math", serif'>x+1</span>
+      <span id="cambria-text" style="font-family: Cambria, serif">Cambria Text</span>
+      <span id="babel-han" style='font-family: "BabelStone Han"'>汉字</span>
+      <span id="body-emoji-fallback" style='font-family: Arial, sans-serif, "Noto Color Emoji"'>Body</span>
+      <span id="noto-sc" style='font-family: "Noto Sans SC"'>中文</span>
+      <span id="dyn-katex">Dynamic</span>
+    </div>
+  `;
+  const protectedIds = [
+    "mathml-mi", "mathml-mn", "katex-x", "mjx-x", "mjx2", "mjx2-disp", "mjxc-disp", "mjx-chtml-x",
+    "cambria-math", "generic-math", "stix-math", "stix-mjx", "lm-math", "katex-font", "mjx-font",
+    "emoji-generic", "emoji-apple", "emoji-ps", "wingdings", "opensymbol", "music", "barcode",
+    "ipa", "ipa-compact", "ancient", "babel-ancient", "shared-cm"
+  ];
+  const replacedIds = ["cambria-text", "babel-han", "body-emoji-fallback", "noto-sc", "dyn-katex"];
+  const page = await pageFor(html, {
+    ...base,
+    protectCode: false,
+    protectIcons: false,
+    siteRules: [{ domain: "127.0.0.1", action: "force" }]
+  }, false, "zh-CN", () => {
+    document.fonts.add(new FontFace("Shared Punctuation Font", 'local("Arial")', { unicodeRange: "U+201C-201D" }));
+  });
+  for (const id of replacedIds) await marked(page, id);
+  for (const id of protectedIds) {
+    assert.equal(await page.locator("#" + id).getAttribute("data-sfs-replaced"), null, "强制模式下应保护 " + id);
+    assert.notEqual(await family(page, id), "serif", "强制模式下原字体应保留 " + id);
+  }
+  // 动态切入公式容器类名时应立即撤销替换。
+  await page.evaluate(() => { document.getElementById("dyn-katex").className = "katex"; });
+  await page.waitForFunction(() => !document.getElementById("dyn-katex").hasAttribute("data-sfs-replaced"));
+
+  // 普通模式下处于已替换祖先内部时仍保留各自原字体。
+  await page.evaluate(() => __change({ siteRules: [] }));
+  await marked(page, "parent");
+  await marked(page, "body-emoji-fallback");
+  for (const id of protectedIds) {
+    assert.equal(await page.locator("#" + id).getAttribute("data-sfs-replaced"), null, "普通模式下应保护 " + id);
+    assert.notEqual(await family(page, id), "serif", "普通模式下不应被祖先覆盖 " + id);
+  }
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
+test("代码编辑器、等宽字体与扩充图标库受对应开关控制", async () => {
+  const html = `
+    <div id="root">
+      <tt id="tt-code">tt</tt>
+      <xmp id="xmp-code">xmp</xmp>
+      <listing id="listing-code">listing</listing>
+      <div class="monaco-editor"><div id="monaco-line">const a = 1;</div></div>
+      <div class="cm-editor"><div id="cm-line">let b = 2;</div></div>
+      <div class="ace_editor"><div id="ace-line">var c = 3;</div></div>
+      <div class="xterm"><span id="xterm-line">$ ls</span></div>
+      <span id="mono-generic" style="font-family: monospace">mono</span>
+      <span id="ui-mono" style="font-family: ui-monospace, SFMono-Regular">ui-mono</span>
+      <span id="consolas" style="font-family: Consolas">consolas</span>
+      <span id="courier-prime" style='font-family: "Courier Prime"'>cp</span>
+      <span id="roboto-mono-ps" style="font-family: RobotoMono">rm</span>
+      <span id="jetbrains" style='font-family: "JetBrains Mono"'>jb</span>
+      <textarea id="bare-ta">plain</textarea>
+      <span id="g-sym" class="google-symbols">search</span>
+      <span id="m-sym" class="material-symbols-outlined">settings</span>
+      <span id="iconfont" class="iconfont">a</span>
+      <span id="anticon" class="anticon">b</span>
+      <span id="codicon" class="codicon">c</span>
+      <span id="fluent-font" style='font-family: "Segoe Fluent Icons"'>e</span>
+      <span id="mdl2-font" style='font-family: "Segoe MDL2 Assets"'>e2</span>
+      <span id="google-sym-font" style='font-family: "Google Symbols"'>home</span>
+      <span id="normal-text" style="font-family: Georgia">Normal</span>
+      <span id="body-fallback-text" style='font-family: Arial, "Segoe Fluent Icons", "Google Symbols", sans-serif'>Body</span>
+      <span id="math-symbols-text" class="math-symbols" style="font-family: Arial">Symbols text</span>
+    </div>
+  `;
+  const codeIds = ["tt-code", "xmp-code", "listing-code", "monaco-line", "cm-line", "ace-line", "xterm-line", "mono-generic", "ui-mono", "consolas", "courier-prime", "roboto-mono-ps", "jetbrains", "bare-ta"];
+  const iconIds = ["g-sym", "m-sym", "iconfont", "anticon", "codicon", "fluent-font", "mdl2-font", "google-sym-font"];
+  const page = await pageFor(html, {
+    ...base,
+    protectCode: true,
+    protectIcons: true,
+    siteRules: [{ domain: "127.0.0.1", action: "force" }]
+  });
+  for (const id of ["normal-text", "body-fallback-text", "math-symbols-text"]) await marked(page, id);
+  for (const id of [...codeIds, ...iconIds]) {
+    assert.equal(await page.locator("#" + id).getAttribute("data-sfs-replaced"), null, "开启保护时应跳过 " + id);
+  }
+  await page.evaluate(() => __change({ protectCode: false }));
+  for (const id of codeIds) await marked(page, id);
+  for (const id of iconIds) {
+    assert.equal(await page.locator("#" + id).getAttribute("data-sfs-replaced"), null, "仅关闭代码保护时图标仍受保护 " + id);
+  }
+  await page.evaluate(() => __change({ protectIcons: false }));
+  for (const id of iconIds) await marked(page, id);
+  assert.deepEqual(page.__errors, []);
+  await page.close();
+});
+
 test("各档连字保留其他 OpenType 特性，动态切换与旁观恢复网站样式", async () => {
   const page = await pageFor('<div id="text" style="font-family:Arial;font-variant-ligatures:no-contextual;font-feature-settings:&quot;tnum&quot; 1,&quot;zero&quot; 1,&quot;calt&quot; 0,&quot;rlig&quot; 1">fi fl ct st <code id="code">fi fl</code></div>', { ...base, ligatureLevel: "none" });
   await marked(page, "text");

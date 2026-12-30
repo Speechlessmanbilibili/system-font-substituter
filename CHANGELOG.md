@@ -2,6 +2,14 @@
 
 根据 Git 提交、版本标签及 GitHub Release 记录整理。版本标题链接到对应 Release，日期采用首次发布时的北京时间；同版本安装包的后续更新另行标注日期。
 
+## [v2.3.6](https://github.com/Speechlessmanbilibili/system-font-substituter/releases/tag/v2.3.6)（2026-12-30）
+
+- 内置无条件保护 MathML（`<math>` 命名空间）、KaTeX 与 MathJax 公式容器，以及 `math` 通用字体族、`Cambria Math` 等常见数学公式字体，避免普通模式与强制替换站点破坏公式排版。
+- 内置无条件保护 `emoji` 通用字体族及各平台 Emoji 字体、纯符号与乐谱和条形码字体，以及国际音标（IPA）与古文字专用字体。
+- 扩展“保护代码字体”范围，纳入 `<tt>`、`<xmp>`、`<listing>`、`<plaintext>`、常见网页代码编辑器与终端容器（Monaco、CodeMirror、Ace、xterm.js），以及 `monospace`、`ui-monospace` 和常见编程等宽字体，并同步更新设置页说明文案。
+- 扩充“保护图标字体”对 `Google Symbols`、`Material Symbols`、`Segoe Fluent Icons`、`Segoe MDL2 Assets`、`iconfont`、`anticon`、`codicon` 等高频图标库的识别，并改为仅按首选字体匹配图标家族，避免正文末尾回退链触发误保护。
+- 强制站点零采样快路径在静态扫描中纳入受保护首选字体、`font` 简写（含 `var()` 待替换简写与 `clamp()`、`calc()` 表达式）及 CSS 嵌套声明，常规页面继续保持零采样，命中受保护声明或动态变更时自动退出快路径并准确采样保护。
+
 ## [v2.3.5](https://github.com/Speechlessmanbilibili/system-font-substituter/releases/tag/v2.3.5)（2026-10-28）
 
 - 启用新的扩展公钥与 ID：`doefliheofmpeflkdhphilngfnkjbnad`，后续版本沿用此身份。

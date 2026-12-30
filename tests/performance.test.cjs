@@ -201,6 +201,63 @@ test("布局内联样式直接过滤，字体声明、注释、转义和变量�
   await page.close();
 });
 
+test("强制站点遇到 Cambria Math 声明时退出零采样快路径，常规末尾 Emoji 回退保持零采样", async t => {
+  const css = fs.readFileSync(path.join(root, "apple-ui-mix.css"), "utf8");
+  const page = await pageFor('<style>body{font-family:Arial,sans-serif,"Noto Color Emoji"}@container(width>9000px){p{font-family:CustomFont}}</style><p class="target">Primer</p><span id="mutated">Normal</span><main id="added"></main>',
+    { customCSS: css, ligatureLevel: "native", protectIcons: false, siteRules: [{ domain: "127.0.0.1", action: "force" }] });
+  await page.evaluate(() => {
+    __styleReads = __sheetDisables = 0;
+    document.getElementById("added").innerHTML = '<p class="target">Text</p>'.repeat(200);
+  });
+  await page.waitForFunction(() => document.querySelectorAll('#added p[data-sfs-replaced="1"]').length === 200);
+  const fastMetrics = await page.evaluate(() => ({ reads: __styleReads, disables: __sheetDisables }));
+  t.diagnostic(JSON.stringify(fastMetrics));
+  assert.deepEqual(fastMetrics, { reads: 0, disables: 0 });
+  assert.equal(await page.locator("#mutated").getAttribute("data-sfs-replaced"), "1");
+  // 在零采样状态（hasProtectedSpecialFont 仍为 false 且含 @container）下修改内联样式为 Cambria Math，必须立即切换并解除替换。
+  await page.evaluate(() => {
+    document.getElementById("mutated").style.fontFamily = '"Cambria Math", serif';
+  });
+  await page.waitForFunction(() => !document.getElementById("mutated").hasAttribute("data-sfs-replaced"));
+  await page.close();
+
+  // 逐一独立验证各类容易绕过零采样的声明：动态插入内联 Cambria Math、变量 font 简写、clamp 行高、现代长度单位、前置变量与 CSS 嵌套变量。
+  const cases = [
+    ["dynamic-inline", "", '<p id="plain" class="target">Plain</p><main id="box"></main>', async p => {
+      await p.evaluate(() => { document.getElementById("box").innerHTML = '<span id="target-el" style=\'font-family: "Cambria Math", serif\'>x</span>'; });
+      await p.waitForFunction(() => document.getElementById("target-el"));
+    }],
+    ["font-var-shorthand", ':root{--font-spec:16px/1.4 "Cambria Math"}.eq{font:var(--font-spec)}', '<p id="plain" class="target">Plain</p><span id="target-el" class="eq">a</span>'],
+    ["clamp-line-height", '.eq{font:clamp(1rem,2vw,1.5rem)/1.4 "Cambria Math"}', '<p id="plain" class="target">Plain</p><span id="target-el" class="eq">b</span>'],
+    ["modern-unit-dvh", '.eq{font:1.5dvh "Cambria Math"}', '<p id="plain" class="target">Plain</p><span id="target-el" class="eq">c</span>'],
+    ["modern-unit-cqi-code", '.eq{font:2cqi "JetBrains Mono"}', '<p id="plain" class="target">Plain</p><span id="target-el" class="eq">d</span>'],
+    ["prelude-var-font", ':root{--weight:700;--spec:var(--weight) normal 16px "Cambria Math"}.eq{font:var(--spec)}', '<p id="plain" class="target">Plain</p><span id="target-el" class="eq">e</span>'],
+    ["prelude-calc-font", ':root{--spec:oblique calc(10deg) bold 16px "Cambria Math"}.eq{font:var(--spec)}', '<p id="plain" class="target">Plain</p><span id="target-el" class="eq">e2</span>'],
+    ["prelude-calc-weight-font", ':root{--spec:calc(400 + 300) italic 16px/1.4 "Cambria Math"}.eq{font:var(--spec)}', '<p id="plain" class="target">Plain</p><span id="target-el" class="eq">e4</span>'],
+    ["tight-quote-shorthand", ':root{--spec:16px/1.4"Cambria Math"}.eq{font:var(--spec)}', '<p id="plain" class="target">Plain</p><span id="target-el" class="eq">e3</span>'],
+    ["nested-media-var", '.eq{font-family:var(--nested-f);@media(min-width:1px){--nested-f:"Cambria Math"}}', '<p id="plain" class="target">Plain</p><span id="target-el" class="eq">f</span>'],
+    ["unknown-inline-font-var", '@container(width>9000px){.c{font-family:CustomFont}}:root{--spec:16px/1.4 "Cambria Math"}.t{font-family:var(--spec)}', '<p id="plain" class="target">Plain</p><span id="target-el">g</span>', async p => {
+      await p.waitForFunction(() => document.getElementById("target-el").hasAttribute("data-sfs-replaced"));
+      await p.evaluate(() => { document.getElementById("target-el").setAttribute("style", "font: var(--spec)"); });
+    }],
+    ["unknown-inline-var-chain", '@container(width>9000px){.c{font-family:CustomFont}}:root{--a:16px/1.4 "Cambria Math";--b:14px Arial}.eq{font:var(--b)}', '<p id="plain" class="target">Plain</p><span id="target-el" class="eq">h</span>', async p => {
+      await p.waitForFunction(() => document.getElementById("target-el").hasAttribute("data-sfs-replaced"));
+      await p.evaluate(() => { document.getElementById("target-el").setAttribute("style", "--b: var(--a)"); });
+    }]
+  ];
+  for (const [label, styleRule, bodyHtml, act] of cases) {
+    const subPage = await pageFor((styleRule ? `<style>${styleRule}</style>` : "") + bodyHtml,
+      { customCSS: css, ligatureLevel: "native", protectIcons: false, siteRules: [{ domain: "127.0.0.1", action: "force" }] });
+    await subPage.waitForFunction(() => document.getElementById("plain").hasAttribute("data-sfs-replaced"));
+    if (act) {
+      await act(subPage);
+      await subPage.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    }
+    assert.equal(await subPage.locator("#target-el").getAttribute("data-sfs-replaced"), null, "独立场景应退出零采样并保护：" + label);
+    await subPage.close();
+  }
+});
+
 test("强制站点的原生连字和自定义 CSS 直接标记，切换保护与普通模式仍采样", async t => {
   const css = fs.readFileSync(path.join(root, "apple-ui-mix.css"), "utf8");
   const page = await pageFor('<style>@container(width>9000px){p{font-family:CustomFont}}</style><p class="target">Primer</p><main id="added"></main>',
@@ -485,7 +542,7 @@ test("同批兄弟共享保护和自动方向查询，移动及自身图标条�
     window.__ancestorQueries = window.__directionChecks = 0;
     const closest = Element.prototype.closest, matches = Element.prototype.matches;
     Element.prototype.closest = function (selector) {
-      if (["code, pre, kbd, samp", "svg, img, canvas", '[dir="auto"]'].includes(selector)) __ancestorQueries++;
+      if (selector.includes("code, pre") || selector.includes("svg, img") || selector === '[dir="auto"]') __ancestorQueries++;
       return closest.call(this, selector);
     };
     Element.prototype.matches = function (selector) { if (selector === ':dir(rtl)') __directionChecks++; return matches.call(this, selector); };

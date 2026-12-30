@@ -26,8 +26,27 @@
   // 替换名单字体时置位并注入；个人站等未使用名单字体的页面保持原样。
   let cssDetected = false;
 
-  const ICON_CLASS_RE = /(^|[\s_-])(icon|icons|fa|fas|far|fal|fab|material-icons?|glyph|symbol)([\s_-]|$)/;
-  const ICON_FAMILY_RE = /fontawesome|material symbols|material icons|bootstrap-icons|remixicon|tabler-icons|lucide/;
+  const MATHML_NS = "http://www.w3.org/1998/Math/MathML";
+  // 内置无条件保护的图形与数学公式容器（与 SVG 同级，不依赖设置开关）。
+  const BUILTIN_CONTAINER_SELECTOR = "svg, img, canvas, math, .katex, mjx-container, .MathJax, .MathJax_Display, .MJXc-display, .mjx-chtml";
+  const BUILTIN_PROTECTED_TAGS = new Set(["SVG", "PATH", "USE", "IMG", "CANVAS", "MATH", "MJX-CONTAINER"]);
+  const BUILTIN_PROTECTED_CLASSES = ["katex", "MathJax", "MathJax_Display", "MJXc-display", "mjx-chtml"];
+  // 代码标签及常见网页代码编辑器、终端容器（受 protectCode 开关控制）。
+  const CODE_CONTAINER_SELECTOR = "code, pre, kbd, samp, tt, xmp, listing, plaintext, .monaco-editor, .cm-editor, .CodeMirror, .ace_editor, .xterm";
+  const CODE_TAGS = new Set(["CODE", "PRE", "KBD", "SAMP", "TT", "XMP", "LISTING", "PLAINTEXT"]);
+  const CODE_CLASSES = ["monaco-editor", "cm-editor", "CodeMirror", "ace_editor", "xterm"];
+  // 内置无条件保护的数学字体：含 CSS 通用族 math、Cambria Math 及常见 OpenType 数学与公式引擎字体。
+  const MATH_FAMILY_RE = /^(?:math|cambria\s*math(?:\b.*)?|stix(?:\s*two)?\s*math(?:\b.*)?|stix(?:general|mathjax.*|size.*|integrals.*|variants.*|nonunicode.*)?|latin\s*modern\s*math(?:\b.*)?|lmmath.*|computer\s*modern\s*math.*|cmu\s*serif\s*math.*|cm(?:r|mi|sy|ex)\d+|new\s*computer\s*modern\s*math.*|asana\s*math(?:\b.*)?|xits\s*math(?:\b.*)?|libertinus\s*math(?:\b.*)?|fira\s*math(?:\b.*)?|garamond\s*math(?:\b.*)?|erewhon\s*math(?:\b.*)?|concrete\s*math(?:\b.*)?|gfs\s*neohellenic\s*math(?:\b.*)?|kp\s*math(?:\b.*)?|kpmath.*|euler\s*math(?:\b.*)?|neo\s*euler(?:\b.*)?|tex\s*gyre\s+\w+\s+math(?:\b.*)?|dejavu\s*math.*|noto\s*(?:sans|serif)\s*math(?:\b.*)?|minion\s*math(?:\b.*)?|lucida\s*bright\s*math(?:\b.*)?|mt\s*extra|euclid\s*(?:math|symbol|extra).*|katex(?:$|[\s_-].*)|mathjax(?:$|[\s_-].*)|mjx.*)$/;
+  // 内置无条件保护的 Emoji 字体：含 CSS 通用族 emoji 及各平台彩色或单色表情字体（兼容无空格 PostScript 名）。
+  const EMOJI_FAMILY_RE = /(?:^|[\s_-])(?:emoji|twemoji|emojione|joypixels|openmoji|blobmoji)(?:$|[\s_-])|^(?:notocoloremoji|notoemoji|applecoloremoji|segoeuiemoji|twemojimo?zilla|emojionecolor|samsungcoloremoji|androidemoji|fluentuiemoji)$/;
+  // 内置无条件保护的纯符号、乐谱与条形码字体：替换会破坏图形码位、乐谱或扫码编码。
+  const SYMBOL_SPECIAL_FAMILY_RE = /^(?:symbol|opensymbol|standard\s*symbols\s*(?:ps|l)|wingdings(?:\s*[23])?|webdings|(?:itc\s*)?zapf\s*dingbats|marlett|apple\s*symbols|segoe\s*ui\s*symbol|symbola|noto\s*sans\s*symbols(?:\s*2)?|dejavu\s*sans\s*symbols|noto\s*sans\s*braille|braille.*|noto\s*music|bravura(?:\s+text)?|petaluma(?:\s+text)?|leland(?:\s+text)?|gonville|maestro|finale\s+(?:maestro|jazz|broadway|ash|engraver|legacy)|musejazz(?:\s+text)?|opus(?:\s+(?:std|text|special|chords))?|emmental(?:er)?|sebastian|sonata|petrucci|libre\s*barcode.*|idautomation.*|barcode.*|code\s*(?:39|128)|ean-?13|upc-?a)$/;
+  // 内置无条件保护的国际音标与古文字专用字体：避免变音符叠加与历史文字错位或掉字。
+  const LINGUISTIC_SPECIAL_FAMILY_RE = /^(?:doulos\s*sil(?:\b.*)?|charis\s*sil(?:\b.*)?|gentium(?:\s+(?:plus|basic|book\s+plus|book\s+basic|alt))?|sil\s+doulos.*|ipapan.*|phonetica|tinos\s+ipa|junicode|cardo|brill|babelstone\s+(?!han\b).+|noto\s+(?:sans|serif)\s+(?:linear\s+[ab]|cuneiform|egyptian\s+hieroglyphs|anatolian\s+hieroglyphs|runic|ogham|gothic|phoenician|old\s+(?:italic|persian|turkic|hungarian|permic|sogdian|uyghur|north\s+arabian|south\s+arabian)|imperial\s+aramaic|avestan|brahmi|kharoshthi|ugaritic|cypriot|lycian|lydian|carian|deseret|shavian|osmanya|glagolitic|coptic|nabataean|palmyrene|hatran|manichaean|inscriptional\s+(?:pahlavi|parthian)|psalter\s+pahlavi|mandaic|samaritan|elbasan|caucasian\s+albanian|duployan|signwriting|mayan\s+numerals|medefaidrin|meroitic|siddham|grantha|sharada|takri|kaithi|modi|tirhuta|mahajani|multani|khudawadi|khojki|dogra|gunjala\s+gondi|masaram\s+gondi|bhaiksuki|marchen|zanabazar\s+square|soyombo|tangut|nushu|khitan\s+small\s+script|cypro\s+minoan|elymaic|chorasmian|vithkuqi|kawi|nag\s+mundari|garay|sunuwar|todhri|tulu\s+tigalari))$/;
+  // 等宽与编程字体（受 protectCode 开关控制）：避免代码、终端与日志列对齐失效。
+  const CODE_FAMILY_RE = /^(?:ui-monospace|monospace|consolas|cascadia\s*(?:code|mono).*|caskaydia(?:cove|mono).*|jetbrains\s*mono.*|fira\s*(?:code|mono).*|sf\s*mono.*|sfmono.*|menlo|monaco|source\s*code\s*pro.*|sourcecodepro.*|courier(?:\s*(?:new|prime))?|inconsolata.*|hack(?:\s+nerd\s+font.*)?|iosevka.*|sarasa\s*(?:mono|term|fixed).*|sarasamono.*|更纱黑体\s*(?:mono|term|fixed).*|霞鹜文楷等宽.*|lxgwwenkaimono.*|anonymous\s*pro.*|meslo.*|monaspace\s*(?:neon|argon|xenon|radon|krypton).*|lucida\s*console|pragmatapro.*|0xproto.*|juliamono.*|monolisa.*|robotomono.*|notosansmono.*|ubuntumono.*|dejavu\s*sans\s*mono.*|dejavusansmono.*|liberation\s*mono.*|liberationmono.*|ibmplexmono.*|droidsansmono.*|spacemono.*|ptmono.*|maplemono.*|geistmono.*|berkeleymono.*|andale\s*mono.*)$|(?:^|[\s_-])(?:mono|monospace)(?:$|[\s_-])/;
+  const ICON_CLASS_RE = /(^|[\s_-])(icons?|fa|fas|far|fal|fab|material-icons?|material-symbols?|google-symbols?|glyph|symbol|iconfont|anticon|codicon|octicon|dashicons?|icomoon|glyphicons?|ionicons?|boxicons?|remixicon|tabler-icons?)([\s_-]|$)/;
+  const ICON_FAMILY_RE = /font\s*awesome|material\s*(?:symbols|icons)|google\s*(?:symbols|material\s*icons)|materialdesignicons|bootstrap-icons|remixicon|tabler-icons|lucide|iconfont|icomoon|codicon|octicons?|segoe\s*(?:fluent\s*icons|mdl2\s*assets)|fabricmdl2icons|ionicons|dashicons|glyphicons|phosphor|boxicons|fontello|line\s*awesome|feather\s*icons?|simple-line-icons|weather\s*icons|devicon|ant-design|anticon|element-icons|vant-icon|eva-icons|heroicons|fluent\s*system\s*icons|sf\s*symbols/;
   // 表单控件与可编辑区域：即使内容为空也需要参与替换（空输入框/占位文字
   // 同样展示字体），contenteditable 区域初始无文本节点时尤其需要。
   const EDITABLE_SELECTOR = "input, textarea, select, button, [contenteditable]:not([contenteditable='false'])";
@@ -480,15 +499,23 @@
   }
 
   function inlineAddsTypographyDependency(style, index) {
-    for (const name of style) {
+    const check = (name, value) => {
       if ((FONT_PROPERTY_RE.test(name) || index.variables.has(name))
-          && attributeReferences(style.getPropertyValue(name)).some(attribute => !index.valueAttributes.has(attribute))) return true;
+          && attributeReferences(value).some(attribute => !index.valueAttributes.has(attribute))) return true;
       if (FONT_PROPERTY_RE.test(name)) {
-        if (variableReferences(style.getPropertyValue(name)).some(reference => !index.variables.has(reference))) return true;
+        if (variableReferences(value).some(reference => !index.variables.has(reference)
+            || name === "font" && !index.fontShorthandVariables.has(reference))) return true;
       } else if (index.variables.has(name)) {
-        if (variableReferences(style.getPropertyValue(name)).some(reference => !index.variableDependencies.get(name)?.has(reference))) return true;
+        if (variableReferences(value).some(reference => !index.variableDependencies.get(name)?.has(reference))) return true;
       }
+      return false;
+    };
+    for (const name of style) {
+      if (check(name, style.getPropertyValue(name))) return true;
     }
+    // 含 var() 的 font 简写在 CSSOM 中作为待替换简写，不会以 "font" 出现在迭代器中，需单独读取。
+    const fontValue = style.getPropertyValue("font");
+    if (fontValue && check("font", fontValue)) return true;
     return false;
   }
 
@@ -544,30 +571,195 @@
     catch (error) { if (error.name === "SecurityError") return null; throw error; }
   }
 
+  function hasAnyClass(el, names) {
+    const list = el.classList;
+    if (!list || !list.length) return false;
+    for (const name of names) if (list.contains(name)) return true;
+    return false;
+  }
+
+  function isProtectedSpecialFamily(name) {
+    return !!name && (MATH_FAMILY_RE.test(name)
+      || EMOJI_FAMILY_RE.test(name)
+      || SYMBOL_SPECIAL_FAMILY_RE.test(name)
+      || LINGUISTIC_SPECIAL_FAMILY_RE.test(name));
+  }
+
+  function isCodeFamily(name) {
+    return !!name && CODE_FAMILY_RE.test(name);
+  }
+
+  function isSharedPunctuationName(name) {
+    return name === PUNCTUATION_FAMILY || /^shared punctuation font (?:[2-9]\d*|1\d+)$/.test(name);
+  }
+
+  // 按顶层逗号切分字体声明（保留引号和括号内的逗号），并只检查可能成为首选字体的槽位，
+  // 避免常规页面末尾的 "Noto Color Emoji" 等回退字体误触发强制模式退回采样。
+  function splitTopLevelFamilies(value) {
+    const out = [];
+    let start = 0, depth = 0, quote = null;
+    for (let i = 0; i < value.length; i++) {
+      const ch = value[i];
+      if (ch === "\\") { i++; continue; }
+      if (quote) { if (ch === quote) quote = null; continue; }
+      if (ch === '"' || ch === "'") quote = ch;
+      else if (ch === "(") depth++;
+      else if (ch === ")") depth = Math.max(0, depth - 1);
+      else if (ch === "," && !depth) { out.push(value.slice(start, i)); start = i + 1; }
+    }
+    out.push(value.slice(start));
+    return out;
+  }
+
+  const FONT_SHORTHAND_SIZE_RE = /^(?:(?:xx-small|x-small|small|medium|large|x-large|xx-large|xxx-large|smaller|larger)|[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?(?:px|pt|pc|em|rem|ex|rex|ch|rch|cap|rcap|ic|ric|lh|rlh|vw|vh|vi|vb|vmin|vmax|svw|svh|svi|svb|svmin|svmax|lvw|lvh|lvi|lvb|lvmin|lvmax|dvw|dvh|dvi|dvb|dvmin|dvmax|cqw|cqh|cqi|cqb|cqmin|cqmax|cm|mm|in|q|%))$/i;
+  const FONT_SHORTHAND_PRELUDE_RE = /^(?:normal|italic|oblique|small-caps|bold|bolder|lighter|ultra-condensed|extra-condensed|condensed|semi-condensed|semi-expanded|expanded|extra-expanded|ultra-expanded|[+-]?(?:\d+\.?\d*|\.\d+)(?:deg|grad|rad|turn)?)$/i;
+
+  // 按顶层词法切分 font 简写首段，跳过前置样式、字号与可选 /line-height，避免引号内关键字和数学函数加行高被误剥。
+  function stripFontShorthandPrefix(head) {
+    const tokens = [];
+    let i = 0;
+    while (i < head.length) {
+      while (i < head.length && /\s/.test(head[i])) i++;
+      if (i >= head.length) break;
+      const start = i;
+      const ch = head[i];
+      if (ch === "/") {
+        tokens.push({ text: "/", start, end: ++i, quoted: false });
+        continue;
+      }
+      if (ch === '"' || ch === "'") {
+        for (i++; i < head.length; i++) {
+          if (head[i] === "\\") i++;
+          else if (head[i] === ch) { i++; break; }
+        }
+        tokens.push({ text: head.slice(start, i), start, end: i, quoted: true });
+        continue;
+      }
+      let depth = 0, quote = null;
+      while (i < head.length) {
+        const cur = head[i];
+        if (cur === "\\") { i += 2; continue; }
+        if (quote) { if (cur === quote) quote = null; i++; continue; }
+        if (!depth && (cur === '"' || cur === "'")) break;
+        if (cur === '"' || cur === "'") { quote = cur; i++; continue; }
+        if (cur === "(") { depth++; i++; continue; }
+        if (cur === ")") { depth = Math.max(0, depth - 1); i++; continue; }
+        if (!depth && (/\s/.test(cur) || cur === "/")) break;
+        i++;
+      }
+      tokens.push({ text: head.slice(start, i), start, end: i, quoted: false });
+    }
+    const isSizeToken = token => !token.quoted && (FONT_SHORTHAND_SIZE_RE.test(token.text) || /^(?:calc|min|max|clamp|var)\(/i.test(token.text));
+    let idx = 0;
+    while (idx < tokens.length && !tokens[idx].quoted) {
+      const token = tokens[idx];
+      // 前置 font-stretch 百分比或前置样式/字重数学函数及 var() 之后（允许中间夹有其他前置关键字）若仍有字号 token，继续向后定位真正字号。
+      if (/%$/.test(token.text) || /^(?:calc|min|max|clamp|var)\(/i.test(token.text)) {
+        let next = idx + 1;
+        while (next < tokens.length && !tokens[next].quoted && FONT_SHORTHAND_PRELUDE_RE.test(tokens[next].text)) next++;
+        if (next < tokens.length && isSizeToken(tokens[next])) { idx++; continue; }
+      }
+      if (isSizeToken(token)) {
+        idx++;
+        if (idx < tokens.length && tokens[idx].text === "/") idx += 2;
+        return idx < tokens.length ? head.slice(tokens[idx].start).trim() : head.trim();
+      }
+      if (FONT_SHORTHAND_PRELUDE_RE.test(token.text)) { idx++; continue; }
+      break;
+    }
+    return head.trim();
+  }
+
+  // 检测单个字体或字体变量声明是否可能让首选字体落入内置保护字体或等宽字体，用于判定强制模式快路径是否安全。
+  function scanFontDeclaration(value, propertyName, index) {
+    if (!value) return;
+    if (/\benv\(/i.test(value)) { index.opaqueFonts = true; return; }
+    const cleaned = value.replace(/\/\*[\s\S]*?\*\//g, " ");
+    const parts = splitTopLevelFamilies(cleaned);
+    const shorthand = propertyName === "font" || index.fontShorthandVariables?.has(propertyName);
+    const checkName = raw => {
+      const name = normalizeFamily(decodeIdentifier(raw));
+      if (!name) return "";
+      if (isProtectedSpecialFamily(name)) index.hasProtectedSpecialFont = true;
+      if (isCodeFamily(name)) index.hasCodeFont = true;
+      return name;
+    };
+    for (let i = 0; i < parts.length; i++) {
+      let part = parts[i].trim();
+      if (i === 0 && shorthand) part = stripFontShorthandPrefix(part);
+      if (!part) continue;
+      if (variableReferences(part).length || /\bvar\s*\(/i.test(part)) {
+        if (!/\bvar\s*\(/i.test(part)) { index.opaqueFonts = true; return; }
+        // 含 var() 时保守检查其内部引号、回退字族以及后续顶层槽位，防止变量为空或展开为共用标点字体。
+        for (const match of part.matchAll(/"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'/g)) {
+          const raw = match[1] ?? match[2] ?? "";
+          if (raw) checkName(raw);
+        }
+        const flat = part.replace(/\bvar\(\s*--(?:\\[0-9a-fA-F]{1,6}\s?|\\[^\r\n\f]|[\w\u0080-\uffff-])+\s*,/gi, " ,").replace(/[()]/g, " ");
+        for (const piece of splitFamilies(flat)) checkName(piece);
+        if (index.hasProtectedSpecialFont && index.hasCodeFont) return;
+        continue;
+      }
+      const name = checkName(part);
+      if (index.hasProtectedSpecialFont && index.hasCodeFont) return;
+      if (!isSharedPunctuationName(name)) break;
+    }
+  }
+
+  function needsDirectForceScan(index) {
+    return !!(index && forceSite && settings.customCSSOn && settings.customCSS.trim()
+      && !settings.protectIcons && settings.ligatureLevel === "native" && !index.opaqueFonts
+      && !index.hasProtectedSpecialFont && !(settings.protectCode && index.hasCodeFont));
+  }
+
+  function recordStyleProtectedFonts(style, index) {
+    if (!style || !needsDirectForceScan(index)) return;
+    const inspect = (name, value) => {
+      if (attributeReferences(value).length) { index.opaqueFonts = true; return; }
+      scanFontDeclaration(value, name, index);
+    };
+    for (const name of style) {
+      if (name === "all") { index.opaqueFonts = true; return; }
+      if (name === "font" || name === "font-family" || index.variables.has(name)) {
+        inspect(name, style.getPropertyValue(name));
+        if (index.opaqueFonts) return;
+      }
+    }
+    // 含 var() 的 font 简写不会出现在 style 迭代属性名中，需显式读取其简写原文。
+    const fontValue = style.getPropertyValue("font");
+    if (fontValue) inspect("font", fontValue);
+  }
+
   function getTypographyIndex() {
     if (typographyIndex) return typographyIndex;
-    const index = { rules: [], stateEvents: new Set(), classes: new Set(), attributes: new Set(), valueAttributes: new Set(), variables: new Set(), media: [],
+    const index = { rules: [], stateEvents: new Set(), classes: new Set(), attributes: new Set(), valueAttributes: new Set(), variables: new Set(), fontShorthandVariables: new Set(), media: [],
       classRules: new Map(), idRules: new Map(), tagRules: new Map(), generalRules: [], exactRules: new Set(),
-      unknown: false, cacheable: true, relational: false, classAttribute: false, styleAttribute: false };
+      unknown: false, opaqueFonts: false, hasProtectedSpecialFont: false, hasCodeFont: false, cacheable: true, relational: false, classAttribute: false, styleAttribute: false };
     const declarations = [];
     const anchoredRules = [];
     const anchorFrequency = new Map();
     const keyframeStyles = [];
+    const nestedStyles = [];
     const visit = (rules, ancestors = [], unsafe = false, media = []) => {
       for (const rule of rules) {
         const queries = rule.media?.mediaText ? [...media, rule.media.mediaText] : media;
         if (rule.styleSheet) {
           const imported = readableRules(rule.styleSheet);
           if (imported) visit(imported, ancestors, unsafe, queries);
-          else index.unknown = true;
+          else { index.unknown = true; index.opaqueFonts = true; }
         }
         const selector = rule.selectorText ? elementSelectors(rule.selectorText) : "";
         const selectors = selector ? [...ancestors, selector] : ancestors;
         if (rule.style && selector) declarations.push({ rule, selector, selectors, unsafe, media: queries });
         const childUnsafe = unsafe || rule.constructor.name === "CSSContainerRule" || rule.constructor.name === "CSSScopeRule";
-        // 字体动画的中间值和嵌套选择器通过原始采样获取实际样式。
-        if (rule.style && !rule.selectorText && rule.keyText && [...rule.style].some(name => FONT_PROPERTY_RE.test(name))) index.unknown = true;
+        // 字体动画的中间值和无选择器嵌套声明（如 CSSNestedDeclarations）通过原始采样获取实际样式。
+        if (rule.style && !rule.selectorText && (rule.keyText || ancestors.length)
+            && ([...rule.style].some(name => FONT_PROPERTY_RE.test(name)) || rule.style.getPropertyValue("font"))) {
+          index.unknown = true;
+          index.opaqueFonts = true;
+        }
         if (rule.style && rule.keyText) keyframeStyles.push(rule.style);
+        else if (rule.style && !rule.selectorText && ancestors.length) nestedStyles.push(rule.style);
         if (rule.cssRules) visit(rule.cssRules, selectors, childUnsafe, queries);
       }
     };
@@ -579,20 +771,34 @@
       else {
         const external = externalSheetRules.get(sheet);
         if (external?.href === sheet.href) visit(external.rules, [], false, media);
-        else { index.unknown = true; readExternalSheet(sheet); }
+        else { index.unknown = true; index.opaqueFonts = true; readExternalSheet(sheet); }
       }
     }
     // 字体可能间接依赖 CSS 变量；只跟踪这条依赖链，避免布局变量引发整页补扫。
     const variableDependencies = index.variableDependencies = new Map();
-    const variableStyles = [...declarations.map(({ rule }) => rule.style),
+    const variableStyles = [...declarations.map(({ rule }) => rule.style), ...nestedStyles,
       ...[...document.querySelectorAll("[style]")].map(el => el.style)];
     for (const style of variableStyles) {
       for (const name of style) {
-        if (FONT_PROPERTY_RE.test(name)) variableReferences(style.getPropertyValue(name)).forEach(name => index.variables.add(name));
+        if (FONT_PROPERTY_RE.test(name)) {
+          const refs = variableReferences(style.getPropertyValue(name));
+          refs.forEach(ref => {
+            index.variables.add(ref);
+            if (name === "font") index.fontShorthandVariables.add(ref);
+          });
+        }
         if (name.startsWith("--")) {
           if (!variableDependencies.has(name)) variableDependencies.set(name, new Set());
           variableReferences(style.getPropertyValue(name)).forEach(reference => variableDependencies.get(name).add(reference));
         }
+      }
+      // CSSOM 对含 var() 的 font 简写采用待替换展开，迭代器仅含空值 longhand，需显式读取 "font"。
+      const fontValue = style.getPropertyValue("font");
+      if (fontValue) {
+        variableReferences(fontValue).forEach(ref => {
+          index.variables.add(ref);
+          index.fontShorthandVariables.add(ref);
+        });
       }
     }
     const variables = [...index.variables];
@@ -601,23 +807,43 @@
         if (!index.variables.has(name)) { index.variables.add(name); variables.push(name); }
       }
     }
-    // 字体及其变量可通过 attr() 读取元素属性；仅观察实际字体依赖的属性。
+    const shorthandVariables = [...index.fontShorthandVariables];
+    for (let i = 0; i < shorthandVariables.length; i++) {
+      for (const name of variableDependencies.get(shorthandVariables[i]) || []) {
+        if (!index.fontShorthandVariables.has(name)) { index.fontShorthandVariables.add(name); shorthandVariables.push(name); }
+      }
+    }
+    // 字体及其变量可通过 attr() 读取元素属性；仅观察实际字体依赖的属性，同时静态检查是否涉及受保护字体。
+    const inspectTypographyValue = (name, value) => {
+      const attributes = attributeReferences(value);
+      attributes.forEach(attribute => {
+        // HTML 属性名不区分大小写，SVG/XML 属性名保留原义。
+        index.attributes.add(attribute);
+        index.attributes.add(attribute.toLowerCase());
+        index.valueAttributes.add(attribute);
+      });
+      if (attributes.length) { index.cacheable = false; index.opaqueFonts = true; }
+      if (name === "all") index.opaqueFonts = true;
+      else if (!index.opaqueFonts && (name === "font" || name === "font-family" || index.variables.has(name))) {
+        scanFontDeclaration(value, name, index);
+      }
+    };
     for (const style of variableStyles) {
       for (const name of style) {
         if (!FONT_PROPERTY_RE.test(name) && !index.variables.has(name)) continue;
-        const attributes = attributeReferences(style.getPropertyValue(name));
-        attributes.forEach(attribute => {
-          // HTML 属性名不区分大小写，SVG/XML 属性名保留原义。
-          index.attributes.add(attribute);
-          index.attributes.add(attribute.toLowerCase());
-          index.valueAttributes.add(attribute);
-        });
-        if (attributes.length) index.cacheable = false;
+        inspectTypographyValue(name, style.getPropertyValue(name));
       }
+      const fontValue = style.getPropertyValue("font");
+      if (fontValue) inspectTypographyValue("font", fontValue);
     }
-    if (keyframeStyles.some(style => [...style].some(name => index.variables.has(name)))) index.unknown = true;
+    if (keyframeStyles.some(style => [...style].some(name => index.variables.has(name)))
+        || nestedStyles.some(style => [...style].some(name => index.variables.has(name)))) {
+      index.unknown = true;
+      index.opaqueFonts = true;
+    }
     for (const { rule, selector: elementSelector, selectors, unsafe, media } of declarations) {
       const names = [...rule.style].filter(name => FONT_PROPERTY_RE.test(name) || index.variables.has(name));
+      if (rule.style.getPropertyValue("font") && !names.includes("font")) names.push("font");
       if (!names.length) continue;
       index.media.push(...media);
       if (unsafe) index.unknown = true;
@@ -688,8 +914,11 @@
   }
 
   function typographyInline(style, index) {
-    return [...style].filter(name => FONT_PROPERTY_RE.test(name) || index.variables.has(name))
+    const entries = [...style].filter(name => FONT_PROPERTY_RE.test(name) || index.variables.has(name))
       .sort().map(name => [name, style.getPropertyValue(name), style.getPropertyPriority(name)]);
+    const fontValue = style.getPropertyValue("font");
+    if (fontValue) entries.push(["font", fontValue, style.getPropertyPriority("font")]);
+    return entries;
   }
 
   function inlineCouldAffectTypography(value, index) {
@@ -721,15 +950,27 @@
 
   function attributeAffectsTypography(m, parent) {
     const index = getTypographyIndex();
-    if (index.unknown) return true;
     const name = m.attributeName;
+    // 即便页面因容器查询等标记为 unknown，内联样式变化仍需重建新增依赖并同步受保护字体标记以保证强制模式快路径安全。
+    if (name === "style") {
+      if (index.unknown && inlineAddsTypographyDependency(parent.style, index)) {
+        invalidateTypography();
+        getTypographyIndex();
+        return true;
+      }
+      recordStyleProtectedFonts(parent.style, index);
+    }
+    if (index.unknown) return true;
     if (["dir", "lang", "contenteditable", "aria-hidden"].includes(name) || index.attributes.has(name) && name !== "class" && name !== "style") return true;
     if (name === "class") {
       if (index.classAttribute) return true;
       const before = new Set((m.oldValue || "").split(/\s+/).filter(Boolean));
       const after = new Set(parent.classList);
       const changed = [...new Set([...before, ...after])].filter(name => before.has(name) !== after.has(name));
-      return changed.some(name => index.classes.has(name) || settings.protectIcons && ICON_CLASS_RE.test(name.toLowerCase()));
+      return changed.some(name => index.classes.has(name)
+        || BUILTIN_PROTECTED_CLASSES.includes(name)
+        || settings.protectCode && CODE_CLASSES.includes(name)
+        || settings.protectIcons && ICON_CLASS_RE.test(name.toLowerCase()));
     }
     if (name === "style") {
       if (index.styleAttribute) return true;
@@ -739,6 +980,7 @@
       const oldStyle = document.createElement("span").style;
       oldStyle.cssText = before;
       const relevant = new Set([...oldStyle, ...parent.style].filter(name => FONT_PROPERTY_RE.test(name) || index.variables.has(name)));
+      if (oldStyle.getPropertyValue("font") || parent.style.getPropertyValue("font")) relevant.add("font");
       // 引用关系变化时重新分析当前样式，纳入新依赖并更新相关规则/媒体条件。
       if ([...relevant].some(name => JSON.stringify([variableReferences(oldStyle.getPropertyValue(name)), attributeReferences(oldStyle.getPropertyValue(name))])
           !== JSON.stringify([variableReferences(parent.style.getPropertyValue(name)), attributeReferences(parent.style.getPropertyValue(name))]))) {
@@ -870,11 +1112,14 @@
 
     const cls = typeof el.className === "string" ? el.className : "";
     const id = el.id || "";
-    const signature = `${family} ${cls} ${id}`.toLowerCase();
+    const domSignature = `${cls} ${id}`.toLowerCase();
+    const ariaHidden = el.getAttribute("aria-hidden") === "true";
 
-    return ICON_CLASS_RE.test(signature)
-      || ICON_FAMILY_RE.test(signature)
-      || el.getAttribute("aria-hidden") === "true" && /icon|symbol|glyph/.test(signature);
+    if (ICON_CLASS_RE.test(domSignature) || ariaHidden && /icon|symbol|glyph/.test(domSignature)) return true;
+    if (!family) return false;
+    // 仅检查跳过共用标点前置字体后的首选字体，避免正文末尾的图标或符号回退链触发误保护。
+    const first = firstFamily(family);
+    return !!first && (ICON_FAMILY_RE.test(first) || ICON_CLASS_RE.test(first) || ariaHidden && /icon|symbol|glyph/.test(first));
   }
 
   function elementState(el, parents) {
@@ -883,16 +1128,16 @@
     if (!inherited) {
       // 仅在本批内复用共同父级的祖先查询，下一批重新读取结构与方向。
       inherited = {
-        code: settings.protectCode && !!parent?.closest("code, pre, kbd, samp"),
-        graphics: !!parent?.closest("svg, img, canvas"),
+        code: settings.protectCode && !!parent?.closest(CODE_CONTAINER_SELECTOR),
+        builtin: !!parent && (parent.namespaceURI === MATHML_NS || !!parent.closest(BUILTIN_CONTAINER_SELECTOR)),
         auto: parent?.closest('[dir="auto"]') || null
       };
       parents.set(parent, inherited);
     }
     const tag = el.tagName.toUpperCase();
     return {
-      protected: inherited.graphics || ["SVG", "PATH", "USE", "IMG", "CANVAS"].includes(tag)
-        || settings.protectCode && (inherited.code || ["CODE", "PRE", "KBD", "SAMP"].includes(tag)),
+      protected: inherited.builtin || el.namespaceURI === MATHML_NS || BUILTIN_PROTECTED_TAGS.has(tag) || hasAnyClass(el, BUILTIN_PROTECTED_CLASSES)
+        || settings.protectCode && (inherited.code || CODE_TAGS.has(tag) || hasAnyClass(el, CODE_CLASSES)),
       auto: el.hasAttribute("dir") && el.matches('[dir="auto"]') ? el : inherited.auto
     };
   }
@@ -1027,7 +1272,10 @@
     let result = fontResults.get(key);
     if (!result) {
       const [fontFamily, fontFeatureSettings, fontVariantLigatures, textAutospace] = values;
-      result = { fontFamily, target: forceSite || targetSet.has(firstFamily(fontFamily)),
+      const first = firstFamily(fontFamily);
+      // 内置数学、Emoji、纯符号、乐谱、条码、音标与古文字字体无条件排除；开启代码保护时同步排除等宽字体。
+      const protectedFamily = isProtectedSpecialFamily(first) || settings.protectCode && isCodeFamily(first);
+      result = { fontFamily, target: !protectedFamily && (forceSite || targetSet.has(first)),
         ligatures: ligatureDeclarations(settings.ligatureLevel, fontFeatureSettings, fontVariantLigatures),
         preserveCSS: preserveActive
           ? `font-family: ${fontFamily} !important; font-variant-ligatures: ${fontVariantLigatures} !important; font-feature-settings: ${fontFeatureSettings} !important; text-autospace: ${textAutospace} !important;` : "" };
@@ -1108,10 +1356,11 @@
     const parents = new Map();
     const autoRoots = new Set();
     const preserveActive = !(settings.customCSSOn && settings.customCSS.trim());
-    // 强制站点无需名单判断；原生连字、关闭图标保护且由 CSS 接管时无需原样式。
-    const directForce = forceSite && !preserveActive && !settings.protectIcons && settings.ligatureLevel === "native";
+    // 强制站点在自定义 CSS 接管、原生连字且关闭图标保护时，若页面样式全部可读且未声明受保护字体，可直接标记。
+    const canDirectForce = forceSite && !preserveActive && !settings.protectIcons && settings.ligatureLevel === "native";
     let stylesChanged = false;
-    let index;
+    let index = canDirectForce ? getTypographyIndex() : undefined;
+    const directForce = canDirectForce && !index.opaqueFonts && !index.hasProtectedSpecialFont && !(settings.protectCode && index.hasCodeFont);
     let mediaKey;
     let sampling = false;
     try {
@@ -1121,8 +1370,8 @@
         let cs = null;
         let match = false;
         // 自定义 CSS 接管时不生成保护快照；由 DOM 已能确定受保护的元素无需采样。
-        // 普通替换仍读取原字体，以保留已替换祖先下的代码和图标样式。
-        if (directForce) {
+        // 开启代码保护时，textarea 默认 UA 字体为 monospace，仍需采样确认是否被站点覆写。
+        if (directForce && !(settings.protectCode && el.tagName.toUpperCase() === "TEXTAREA")) {
           match = !state.protected;
         } else if (preserveActive || !state.protected && !looksLikeIconElement(el, "")) {
           index ||= getTypographyIndex();
@@ -1366,7 +1615,10 @@
         video = true;
       } else if (resource.matches("style, link[rel='stylesheet']")) {
         if (![STYLE_ID, CUSTOM_STYLE_ID].includes(resource.id)) stylesheet = true;
-      } else if (resource.isConnected && typographyIndex && inlineAddsTypographyDependency(resource.style, typographyIndex)) stylesheet = true;
+      } else if (resource.isConnected && typographyIndex) {
+        recordStyleProtectedFonts(resource.style, typographyIndex);
+        if (inlineAddsTypographyDependency(resource.style, typographyIndex)) stylesheet = true;
+      }
     }
     if (video) releaseVideoWork();
     if (stylesheet) queueStylesheetScan();
